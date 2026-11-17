@@ -87,6 +87,7 @@ import com.nasplayer.data.RemoteEntry
 import com.nasplayer.data.SortField
 import com.nasplayer.data.ViewMode
 import com.nasplayer.remote.RemoteRegistry
+import com.nasplayer.remote.describe
 import com.nasplayer.ui.components.EmptyState
 import com.nasplayer.ui.components.ErrorState
 import com.nasplayer.ui.components.FileIcon
@@ -146,7 +147,8 @@ fun BrowseScreen(
             val client = RemoteRegistry.client(serverId)
             entries = withContext(Dispatchers.IO) { client.list(path) }
         } catch (t: Throwable) {
-            error = t.message ?: "无法读取目录"
+            android.util.Log.e("Magpie", "读取目录失败 server=$serverId path=$path", t)
+            error = t.message?.takeIf { it.isNotBlank() } ?: t.describe()
         } finally {
             loading = false
         }

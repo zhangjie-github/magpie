@@ -22,7 +22,13 @@ import java.util.Properties
  */
 class SmbRemoteClient(override val config: ServerConfig) : RemoteClient {
 
-    private val context: CIFSContext = createContext()
+    /**
+     * 延迟创建：jcifs 的 CIFSContext 构造会触发网络/主机名解析，
+     * 若在主线程初始化会抛 NetworkOnMainThreadException。
+     * 首次使用时（list/test/openRandom，均运行在 IO 线程）再创建。
+     */
+    private val contextDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { createContext() }
+    private val context: CIFSContext by contextDelegate
 
     private fun createContext(): CIFSContext {
         val props = Properties().apply {
@@ -46,21 +52,28 @@ class SmbRemoteClient(override val config: ServerConfig) : RemoteClient {
         }
     }
 
-    private fun smbFile(path: String): SmbFile {
+    /**
+     * 构造 SmbFile。
+     * 目录必须带结尾 "/"，否则 jcifs 会把共享名拼进子项名字
+     * （例如列 smb://host/影视 得到 "影视Elio…"，路径随之错乱）。
+     */
+    private fun smbFile(path: String, directory: Boolean = false): SmbFile {
         val full = remotePath(path)
-        val safe = if (full == "/") "/" else full
-        return SmbFile("smb://${config.host}$safe", context)
+        val base = "smb://${config.host}$full"
+        val url = if (directory && !base.endsWith("/")) "$base/" else base
+        return SmbFile(url, context)
     }
 
     override suspend fun list(path: String): List<RemoteEntry> = withContext(Dispatchers.IO) {
         val dir = try {
-            smbFile(path)
+            smbFile(path, directory = true)
         } catch (t: Throwable) {
             throw t.toRemote("无法打开目录")
         }
         val children: Array<SmbFile> = try {
             dir.listFiles()
         } catch (t: Throwable) {
+            android.util.Log.e("Magpie", "SMB list 失败 url=smb://${config.host}${remotePath(path)}", t)
             throw mapError(t)
         }
         children.mapNotNull { child ->
@@ -82,11 +95,12 @@ class SmbRemoteClient(override val config: ServerConfig) : RemoteClient {
 
     override suspend fun test() = withContext(Dispatchers.IO) {
         try {
-            val target = smbFile("/")
+            val target = smbFile("/", directory = true)
             if (!target.exists()) throw RemoteException("目录不存在：${config.normalizedRoot}")
             // 触发一次真实 IO，确保鉴权与共享访问都正常
             target.listFiles()
         } catch (t: Throwable) {
+            android.util.Log.e("Magpie", "SMB test 失败 host=${config.host}", t)
             throw mapError(t)
         }
         Unit
@@ -103,6 +117,7 @@ class SmbRemoteClient(override val config: ServerConfig) : RemoteClient {
         } catch (t: Throwable) {
             throw t.toRemote("无法读取文件")
         }
+        android.util.Log.i("Magpie", "SMB openRandom ${config.host}$path len=${runCatching { raf.length() }.getOrDefault(-1L)}")
         return object : RemoteRandomAccess {
             override val length: Long
                 get() = runCatching { raf.length() }.getOrDefault(0L)
@@ -138,7 +153,9 @@ class SmbRemoteClient(override val config: ServerConfig) : RemoteClient {
     }
 
     override fun close() {
-        runCatching { context.close() }
+        if (contextDelegate.isInitialized()) {
+            runCatching { context.close() }
+        }
     }
 
     companion object {

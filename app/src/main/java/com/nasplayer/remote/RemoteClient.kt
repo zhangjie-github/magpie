@@ -72,3 +72,22 @@ internal fun Throwable.toRemote(fallback: String): RemoteException {
     }
     return RemoteException(text, this)
 }
+
+/**
+ * 生成带异常类型的可读描述。
+ * 某些异常（如 ExceptionInInitializerError / NoClassDefFoundError）message 为空，
+ * 只显示兜底文案会丢失排查线索。
+ */
+fun Throwable.describe(): String {
+    val own = message?.takeIf { it.isNotBlank() }
+    val root = cause
+    val rootText = root?.let { c ->
+        "${c.javaClass.simpleName}${c.message?.takeIf { it.isNotBlank() }?.let { m -> ": $m" } ?: ""}"
+    }
+    return when {
+        own != null && rootText != null -> "${javaClass.simpleName}: $own ← $rootText"
+        own != null -> "${javaClass.simpleName}: $own"
+        rootText != null -> "${javaClass.simpleName} ← $rootText"
+        else -> javaClass.simpleName
+    }
+}

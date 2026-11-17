@@ -56,10 +56,17 @@ object RemoteRegistry {
         clients.clear()
     }
 
-    private fun create(config: ServerConfig): RemoteClient = when (config.protocol) {
-        com.nasplayer.data.Protocol.SMB -> SmbRemoteClient(config)
-        com.nasplayer.data.Protocol.WEBDAV -> WebDavRemoteClient(config)
-        com.nasplayer.data.Protocol.FTP -> FtpRemoteClient(config)
-        com.nasplayer.data.Protocol.SFTP -> SftpRemoteClient(config)
+    private fun create(config: ServerConfig): RemoteClient {
+        return try {
+            when (config.protocol) {
+                com.nasplayer.data.Protocol.SMB -> SmbRemoteClient(config)
+                com.nasplayer.data.Protocol.WEBDAV -> WebDavRemoteClient(config)
+                com.nasplayer.data.Protocol.FTP -> FtpRemoteClient(config)
+                com.nasplayer.data.Protocol.SFTP -> SftpRemoteClient(config)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("Magpie", "初始化 ${config.protocol.label} 客户端失败 host=${config.host}:${config.effectivePort}", t)
+            throw RemoteException("初始化 ${config.protocol.label} 客户端失败：${t.describe()}", t)
+        }
     }
 }

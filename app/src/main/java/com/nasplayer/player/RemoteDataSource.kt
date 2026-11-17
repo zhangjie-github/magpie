@@ -54,13 +54,19 @@ class RemoteDataSource : BaseDataSource(false) {
     private var memoryPosition = 0
     private var bytesRemaining = 0L
     private var currentUri: Uri? = null
+    private var totalRead = 0L
+    private var openedAt = 0L
+    private var lastReadLog = 0L
+    private val readBuffer = ByteArray(READ_BUFFER_SIZE)
+    private var readBufferPos = 0
+    private var readBufferLength = 0
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         currentUri = dataSpec.uri
         val target = MediaUris.decode(dataSpec.uri)
         val client = RemoteRegistry.client(target.serverId)
-
+        val startedAt = System.currentTimeMillis()
         val length = try {
             if (MediaUris.isTextResource(dataSpec.uri)) {
                 openText(client, target.path)
@@ -68,9 +74,15 @@ class RemoteDataSource : BaseDataSource(false) {
                 openStream(client, target.path, dataSpec)
             }
         } catch (t: Throwable) {
+            android.util.Log.e("Magpie", "DataSource.open 失败 ${target.path}", t)
             closeQuietly()
             throw t
         }
+        android.util.Log.i(
+            "Magpie",
+            "DataSource.open path=${target.path} pos=${dataSpec.position} length=$length " +
+                "cost=${System.currentTimeMillis() - startedAt}ms"
+        )
         transferStarted(dataSpec)
         return length
     }
@@ -86,6 +98,11 @@ class RemoteDataSource : BaseDataSource(false) {
     }
 
     private fun openStream(client: RemoteClient, path: String, dataSpec: DataSpec): Long {
+        totalRead = 0L
+        openedAt = System.currentTimeMillis()
+        lastReadLog = openedAt
+        readBufferPos = 0
+        readBufferLength = 0
         val source = client.openRandom(path)
         random = source
         val total = source.length
@@ -114,14 +131,40 @@ class RemoteDataSource : BaseDataSource(false) {
         }
 
         val source = random ?: return C.RESULT_END_OF_INPUT
-        val requested = minOf(length.toLong(), bytesRemaining).toInt()
-        val read = source.read(buffer, offset, requested)
-        if (read == -1) return C.RESULT_END_OF_INPUT
-        if (read > 0) {
-            bytesRemaining -= read
-            bytesTransferred(read)
+
+        // 先消费内部缓冲：SMB 的按字节读取若直连网络，每次都是 5ms 级往返
+        if (readBufferPos >= readBufferLength) {
+            if (!fillBuffer(source)) return C.RESULT_END_OF_INPUT
         }
-        return read
+        val count = minOf(length, readBufferLength - readBufferPos)
+        System.arraycopy(readBuffer, readBufferPos, buffer, offset, count)
+        readBufferPos += count
+        bytesRemaining -= count
+        bytesTransferred(count)
+
+        totalRead += count
+        val now = System.currentTimeMillis()
+        if (totalRead <= 256 * 1024) {
+            android.util.Log.i(
+                "Magpie",
+                "DataSource.read +$count total=$totalRead sinceOpen=${now - openedAt}ms"
+            )
+        } else if (now - lastReadLog > 5000) {
+            android.util.Log.v("Magpie", "DataSource 已读 $totalRead B sinceOpen=${now - openedAt}ms")
+            lastReadLog = now
+        }
+        return count
+    }
+
+    /** 一次性向远端取一大块，后续按字节的小读取都从内存里出 */
+    private fun fillBuffer(source: RemoteRandomAccess): Boolean {
+        val want = minOf(READ_BUFFER_SIZE.toLong(), bytesRemaining).toInt()
+        if (want <= 0) return false
+        val got = source.read(readBuffer, 0, want)
+        if (got <= 0) return false
+        readBufferPos = 0
+        readBufferLength = got
+        return true
     }
 
     override fun getUri(): Uri? = currentUri
@@ -176,6 +219,9 @@ class RemoteDataSource : BaseDataSource(false) {
 
     companion object {
         private const val TEXT_LIMIT = 24L * 1024 * 1024
+
+        /** 远端读缓冲：避免解析器按字节读取时产生海量 SMB/HTTP 请求 */
+        private const val READ_BUFFER_SIZE = 512 * 1024
     }
 }
 
