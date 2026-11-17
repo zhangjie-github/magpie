@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+app/build/
+.kotlin/
+captures/
+
+# 本机环境（含 SDK 绝对路径，不应入库）
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.hprof
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地工具数据
+.workbuddy/

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 玻璃质感底板 -->
+    <path
+        android:fillColor="#1B2C3E"
+        android:pathData="M32,32 h44 a8,8 0 0 1 8,8 v28 a8,8 0 0 1 -8,8 h-44 a8,8 0 0 1 -8,-8 v-28 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#12202E"
+        android:pathData="M32,32 h44 a8,8 0 0 1 8,8 v6 h-60 v-6 a8,8 0 0 1 8,-8 z" />
+
+    <!-- 播放三角 -->
+    <path
+        android:fillColor="#4DA3FF"
+        android:pathData="M47,43.5 L67.5,54 L47,64.5 Z" />
+
+    <!-- 信号弧线（NAS 直连） -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M37,69 h13 v3.2 h-13 z" />
+    <path
+        android:fillColor="#5EEAD4"
+        android:fillAlpha="0.55"
+        android:pathData="M37,74 h8 v2.4 h-8 z" />
+
+</vector>
