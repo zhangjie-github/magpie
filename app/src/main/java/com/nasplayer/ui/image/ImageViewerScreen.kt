@@ -62,8 +62,28 @@ object RemoteImageLoader {
     fun load(serverId: String, path: String, targetWidth: Int): Bitmap {
         val client = RemoteRegistry.client(serverId)
         val bytes = runBlocking { client.readAll(path, MAX_BYTES) }
-        if (bytes.isEmpty()) throw IOException("图片为空或无法读取")
+        if (bytes.isEmpty()) throw IOException("文件是空的（0 字节）")
 
+        // 网盘同步/离线下载常留下「有大小但内容全 0」的占位文件，这种不是格式问题
+        if (isBlankContent(bytes)) {
+            throw IOException("文件内容为空（可能是网盘同步或下载未完成的占位文件）")
+        }
+
+        val format = sniffFormat(bytes)
+        val bitmap = decodeSampled(bytes, targetWidth) ?: decodeWithImageDecoder(bytes, targetWidth)
+        if (bitmap == null) {
+            throw IOException(
+                when (format) {
+                    "HEIF/HEIC", "AVIF" -> "手机不支持 $format 解码"
+                    null -> "无法识别的图片格式（文件头 ${headHex(bytes)}）"
+                    else -> "$format 解码失败"
+                }
+            )
+        }
+        return bitmap
+    }
+
+    private fun decodeSampled(bytes: ByteArray, targetWidth: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
@@ -76,7 +96,58 @@ object RemoteImageLoader {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            ?: throw IOException("不支持的图片格式")
+    }
+
+    /** BitmapFactory 解不了时兜底：ImageDecoder 支持 HEIF/AVIF（Android 9+） */
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.P)
+    private fun decodeWithImageDecoder(bytes: ByteArray, targetWidth: Int): Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return null
+        return runCatching {
+            val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                var sample = 1
+                var width = info.size.width
+                while (width > 0 && width / (sample * 2) >= targetWidth) {
+                    sample *= 2
+                }
+                if (sample > 1) decoder.setTargetSampleSize(sample)
+            }
+        }.getOrNull()
+    }
+
+    private fun isBlankContent(bytes: ByteArray): Boolean {
+        val limit = minOf(bytes.size, 4096)
+        for (i in 0 until limit) {
+            if (bytes[i] != 0.toByte()) return false
+        }
+        return true
+    }
+
+    private fun headHex(bytes: ByteArray): String =
+        (0 until minOf(8, bytes.size)).joinToString(" ") { String.format("%02X", bytes[it]) }
+
+    private fun sniffFormat(bytes: ByteArray): String? {
+        if (bytes.size < 12) return null
+        val b = bytes
+        if (b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()) return "JPEG"
+        if (b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte()) return "PNG"
+        if (b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte()) return "GIF"
+        if (b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() &&
+            b[8] == 'W'.code.toByte() && b[9] == 'E'.code.toByte()
+        ) return "WebP"
+        if (b[4] == 'f'.code.toByte() && b[5] == 't'.code.toByte() &&
+            b[6] == 'y'.code.toByte() && b[7] == 'p'.code.toByte()
+        ) {
+            val brand = String(b, 8, 4, Charsets.US_ASCII)
+            return when {
+                brand.startsWith("heic") || brand.startsWith("heix") ||
+                    brand.startsWith("mif1") || brand.startsWith("msf1") -> "HEIF/HEIC"
+                brand.startsWith("avif") || brand.startsWith("avis") -> "AVIF"
+                else -> brand
+            }
+        }
+        return null
     }
 
     private const val MAX_BYTES = 64L * 1024 * 1024
