@@ -3,8 +3,10 @@ package com.nasplayer.ui.browse
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Environment
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +79,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -402,6 +407,7 @@ fun BrowseScreen(
                     ) {
                         items(visibleEntries, key = { it.path }) { entry ->
                             FileGridItem(
+                                serverId = serverId,
                                 entry = entry,
                                 onClick = { openEntry(entry) },
                                 onLongClick = { actionEntry = entry }
@@ -656,18 +662,51 @@ private fun FileRow(entry: RemoteEntry, onClick: () -> Unit, onLongClick: () -> 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileGridItem(entry: RemoteEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun FileGridItem(
+    serverId: String,
+    entry: RemoteEntry,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val showThumb = !entry.isDirectory && MediaTypes.isImage(entry.name)
+    var thumbnail by remember(entry.path) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(serverId, entry.path, showThumb) {
+        if (showThumb) {
+            thumbnail = ThumbnailLoader.load(serverId, entry.path, 320)
+        }
+    }
+
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(NasColors.Surface)
             .border(1.dp, NasColors.Outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 6.dp, vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FileIcon(entry, size = 46)
-        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(NasColors.SurfaceHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            val bitmap = thumbnail
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = entry.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                FileIcon(entry, size = 44)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Text(
             entry.name,
             style = MaterialTheme.typography.labelSmall,
