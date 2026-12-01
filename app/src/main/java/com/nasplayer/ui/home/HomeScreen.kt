@@ -2,7 +2,6 @@ package com.nasplayer.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -58,18 +56,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nasplayer.NasApp
 import com.nasplayer.data.AppData
-import com.nasplayer.data.PlaybackRecord
-import com.nasplayer.data.RemoteEntry
 import com.nasplayer.data.ServerConfig
 import com.nasplayer.remote.RemoteRegistry
 import com.nasplayer.ui.components.EmptyState
-import com.nasplayer.ui.components.FileIcon
 import com.nasplayer.ui.components.NasCard
 import com.nasplayer.ui.components.ProtocolIcon
 import com.nasplayer.ui.components.SectionLabel
 import com.nasplayer.ui.components.Tag
 import com.nasplayer.ui.theme.NasColors
-import com.nasplayer.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,8 +73,7 @@ fun HomeScreen(
     data: AppData,
     onOpenServer: (ServerConfig) -> Unit,
     onAddServer: () -> Unit,
-    onEditServer: (ServerConfig) -> Unit,
-    onOpenHistory: (PlaybackRecord) -> Unit
+    onEditServer: (ServerConfig) -> Unit
 ) {
     val context = LocalContext.current
     val store = remember(context) { (context.applicationContext as NasApp).store }
@@ -191,28 +184,6 @@ fun HomeScreen(
                         onEdit = { onEditServer(server) },
                         onTest = { testConnection(server) },
                         onDelete = { pendingDelete = server }
-                    )
-                }
-            }
-
-            if (data.history.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionLabel("继续观看")
-                        TextButton(onClick = { store.clearHistory() }) {
-                            Text("清空", style = MaterialTheme.typography.labelSmall, color = NasColors.TextSecondary)
-                        }
-                    }
-                }
-                items(data.history, key = { it.serverId + it.path }) { record ->
-                    HistoryRow(
-                        record = record,
-                        serverName = data.servers.firstOrNull { it.id == record.serverId }?.title ?: "已移除的设备",
-                        onClick = { onOpenHistory(record) }
                     )
                 }
             }
@@ -355,53 +326,6 @@ private fun ServerCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HistoryRow(record: PlaybackRecord, serverName: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(NasColors.Surface)
-            .border(1.dp, NasColors.Outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FileIcon(
-            entry = RemoteEntry(name = record.name, path = record.path, isDirectory = false),
-            size = 42
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                record.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = NasColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "$serverName · ${Formatters.duration(record.positionMs)} / ${Formatters.duration(record.durationMs)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = NasColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { record.fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = NasColors.Primary,
-                trackColor = NasColors.Outline
-            )
         }
     }
 }

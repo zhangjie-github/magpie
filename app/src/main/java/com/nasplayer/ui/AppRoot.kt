@@ -15,8 +15,6 @@ import com.nasplayer.ui.browse.BrowseScreen
 import com.nasplayer.ui.home.HomeScreen
 import com.nasplayer.ui.image.ImageViewerScreen
 import com.nasplayer.ui.server.ServerEditScreen
-import com.nasplayer.util.MediaTypes
-import com.nasplayer.util.Paths
 
 sealed interface Destination {
     data object Home : Destination
@@ -51,14 +49,7 @@ fun AppRoot() {
             data = data,
             onOpenServer = { server: ServerConfig -> push(Destination.Browse(server.id, "/")) },
             onAddServer = { push(Destination.EditServer(null)) },
-            onEditServer = { server: ServerConfig -> push(Destination.EditServer(server.id)) },
-            onOpenHistory = { record ->
-                if (MediaTypes.isImage(record.name)) {
-                    push(Destination.Image(record.serverId, record.path))
-                } else {
-                    openPlayer(record.serverId, Paths.parent(record.path) ?: "/", record.path)
-                }
-            }
+            onEditServer = { server: ServerConfig -> push(Destination.EditServer(server.id)) }
         )
 
         is Destination.EditServer -> ServerEditScreen(

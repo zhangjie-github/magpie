@@ -86,10 +86,6 @@ class AppStore(context: Context) {
         }
     }
 
-    fun clearHistory() {
-        update { it.copy(history = emptyList()) }
-    }
-
     fun setViewMode(mode: ViewMode) = update { it.copy(viewMode = mode) }
 
     fun setSort(field: SortField, ascending: Boolean) =
