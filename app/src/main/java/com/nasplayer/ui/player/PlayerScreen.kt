@@ -93,7 +93,7 @@ private sealed interface GestureIndicator {
     data class Volume(val value: Int, val max: Int) : GestureIndicator
 }
 
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+private val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -404,6 +404,19 @@ fun PlayerScreen(
                             )
                         }
                     }
+                    state.loopA?.let { a ->
+                        val b = state.loopB
+                        Text(
+                            text = if (b != null) {
+                                "A-B ${Formatters.duration(a)} → ${Formatters.duration(b)} · 再点一次取消"
+                            } else {
+                                "A ${Formatters.duration(a)} · 播到结束位置再点一次"
+                            },
+                            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -436,6 +449,15 @@ fun PlayerScreen(
                             },
                             modifier = Modifier.weight(1f),
                             onClick = { vm.cycleAspect() }
+                        )
+                        QuickChip(
+                            text = when {
+                                state.loopActive -> "循环中"
+                                state.loopA != null -> "标B"
+                                else -> "A-B"
+                            },
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.toggleAbLoop() }
                         )
                     }
                 }
@@ -668,7 +690,7 @@ private fun SpeedSheet(current: Float, onSelect: (Float) -> Unit) {
                     title = "${trimSpeed(speed)}x",
                     subtitle = when (speed) {
                         1f -> "正常速度"
-                        0.5f -> "慢速"
+                        0.25f, 0.5f -> "慢速"
                         2f, 2.5f, 3f -> "快速"
                         else -> null
                     },

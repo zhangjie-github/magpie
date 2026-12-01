@@ -59,8 +59,15 @@ data class PlayerUiState(
     val aspectMode: Int = ASPECT_FIT,
     val error: String? = null,
     val resumeHint: Long? = null,
-    val hasVideo: Boolean = true
+    val hasVideo: Boolean = true,
+    /** A-B 循环的起点，null 表示未标记 */
+    val loopA: Long? = null,
+    /** A-B 循环的终点，null 表示尚未标记 */
+    val loopB: Long? = null
 ) {
+    val loopActive: Boolean
+        get() = loopA != null && loopB != null
+
     companion object {
         const val ASPECT_FIT = 0
         const val ASPECT_ZOOM = 1
@@ -89,6 +96,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var folder: String = "/"
     private var startPath: String = ""
     private var tickerJob: Job? = null
+    private var loopJob: Job? = null
     private var lastSavedAt = 0L
 
     init {
@@ -102,6 +110,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // 换集后上一集的 A-B 标记不再适用
+                resetAbLoop()
                 refresh()
             }
 
@@ -124,6 +134,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         this.serverId = serverId
         this.folder = folder
         this.startPath = startPath
+        resetAbLoop()
         _state.update { it.copy(isLoading = true, title = Paths.name(startPath), folderLabel = prettyFolder(folder)) }
 
         viewModelScope.launch {
@@ -273,6 +284,57 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun startOver() {
         seekTo(0L)
         dismissResumeHint()
+    }
+
+    /**
+     * A-B 循环按钮：
+     * 未标记 -> 记录起点；已记起点 -> 记录终点并开始循环；已循环 -> 取消。
+     * 终点标记在起点之前时会自动交换。
+     */
+    fun toggleAbLoop() {
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val a = _state.value.loopA
+        val b = _state.value.loopB
+        when {
+            a == null -> _state.update { it.copy(loopA = position, loopB = null) }
+
+            b == null -> {
+                val start = minOf(a, position)
+                val end = maxOf(a, position)
+                if (end - start < MIN_AB_SPAN_MS) {
+                    // 两次标记几乎在同一位置，视为重新标 A
+                    _state.update { it.copy(loopA = position) }
+                    return
+                }
+                _state.update { it.copy(loopA = start, loopB = end) }
+                startLoopGuard()
+            }
+
+            else -> resetAbLoop()
+        }
+    }
+
+    private fun resetAbLoop() {
+        loopJob?.cancel()
+        loopJob = null
+        _state.update { if (it.loopA == null && it.loopB == null) it else it.copy(loopA = null, loopB = null) }
+    }
+
+    /** 100ms 检查一次，播放过 B 点立即跳回 A 点 */
+    private fun startLoopGuard() {
+        loopJob?.cancel()
+        loopJob = viewModelScope.launch {
+            while (isActive) {
+                val a = _state.value.loopA
+                val b = _state.value.loopB
+                val looping = player.isPlaying || player.playbackState == Player.STATE_ENDED
+                if (a != null && b != null && looping && player.currentPosition >= b) {
+                    player.seekTo(a)
+                    refresh()
+                }
+                delay(100)
+            }
+        }
     }
 
     fun dismissError() {
@@ -453,8 +515,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         tickerJob?.cancel()
+        loopJob?.cancel()
         runCatching { saveProgress() }
         runCatching { player.release() }
         super.onCleared()
+    }
+
+    private companion object {
+        /** A、B 两点至少间隔 1 秒才认为是一次有效标记 */
+        const val MIN_AB_SPAN_MS = 1_000L
     }
 }
