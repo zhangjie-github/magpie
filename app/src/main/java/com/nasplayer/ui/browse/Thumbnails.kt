@@ -33,6 +33,10 @@ object ThumbnailLoader {
     /** 同时最多 3 个 SMB 连接在取图，避免拖动列表时把连接数打满 */
     private val gate = Semaphore(3)
 
+    /** 只查缓存、不触发生成：图片查看器用网格里已有的缩略图做秒开预览 */
+    fun cached(serverId: String, path: String, targetPx: Int = 320): Bitmap? =
+        cache.get("$serverId|$path|$targetPx")
+
     suspend fun load(serverId: String, path: String, targetPx: Int = 320): Bitmap? {
         val key = "$serverId|$path|$targetPx"
         cache.get(key)?.let { return it }

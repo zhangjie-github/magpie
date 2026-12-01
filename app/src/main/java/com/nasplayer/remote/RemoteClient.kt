@@ -37,8 +37,10 @@ interface RemoteClient : Closeable {
                     knownLength in 1..limit -> knownLength
                     else -> limit
                 }
-                val output = ByteArrayOutputStream(cap.coerceAtMost(4L * 1024 * 1024).toInt())
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val output = ByteArrayOutputStream(cap.coerceAtMost(8L * 1024 * 1024).toInt())
+                // 一次多取一些：SMB/FTP/SFTP 每次 read 都是一次网络往返，
+                // 8KB 的小块读一张 10MB 照片要上千次，改成 256KB 后降到几十次
+                val buffer = ByteArray(256 * 1024)
                 var remaining = cap
                 while (remaining > 0) {
                     val read = source.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())

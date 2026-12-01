@@ -1,7 +1,9 @@
 package com.nasplayer.ui.image
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nasplayer.data.RemoteEntry
 import com.nasplayer.remote.RemoteRegistry
+import com.nasplayer.ui.browse.ThumbnailLoader
 import com.nasplayer.ui.components.ErrorState
 import com.nasplayer.ui.theme.NasColors
 import com.nasplayer.util.MediaTypes
@@ -59,7 +62,21 @@ import java.io.IOException
 /** 远端图片解码：按屏幕宽度采样，避免大图占满内存 */
 object RemoteImageLoader {
 
+    private val cacheBytes = (Runtime.getRuntime().maxMemory() / 8)
+        .coerceIn(16L * 1024 * 1024, 96L * 1024 * 1024)
+
+    /** 解码结果缓存：翻页、退出重进同一张图都不再重新下载 */
+    private val cache = object : LruCache<String, Bitmap>(cacheBytes.toInt()) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    private fun key(serverId: String, path: String, targetWidth: Int) = "$serverId|$path|$targetWidth"
+
+    fun cached(serverId: String, path: String, targetWidth: Int): Bitmap? =
+        cache.get(key(serverId, path, targetWidth))
+
     fun load(serverId: String, path: String, targetWidth: Int): Bitmap {
+        cache.get(key(serverId, path, targetWidth))?.let { return it }
         val client = RemoteRegistry.client(serverId)
         val bytes = runBlocking { client.readAll(path, MAX_BYTES) }
         if (bytes.isEmpty()) throw IOException("文件是空的（0 字节）")
@@ -80,6 +97,7 @@ object RemoteImageLoader {
                 }
             )
         }
+        cache.put(key(serverId, path, targetWidth), bitmap)
         return bitmap
     }
 
@@ -153,6 +171,10 @@ object RemoteImageLoader {
     private const val MAX_BYTES = 64L * 1024 * 1024
 }
 
+/** 解码目标宽度：1.5 倍屏宽足够放大查看，2 倍会让 4000px 照片完全不降采样 */
+private fun targetWidth(context: Context): Int =
+    (context.resources.displayMetrics.widthPixels * 1.5f).toInt().coerceAtLeast(1080)
+
 @Composable
 fun ImageViewerScreen(
     serverId: String,
@@ -166,6 +188,7 @@ fun ImageViewerScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var siblings by remember { mutableStateOf<List<RemoteEntry>>(emptyList()) }
     var reloadKey by remember { mutableStateOf(0) }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
     var scale by remember(currentPath) { mutableFloatStateOf(1f) }
     var offset by remember(currentPath) { mutableStateOf(Offset.Zero) }
 
@@ -184,10 +207,20 @@ fun ImageViewerScreen(
     }
 
     LaunchedEffect(currentPath, reloadKey) {
+        val target = targetWidth(context)
+        val cached = RemoteImageLoader.cached(serverId, currentPath, target)
+        if (cached != null) {
+            bitmap = cached
+            preview = null
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         bitmap = null
-        val target = (context.resources.displayMetrics.widthPixels * 2).coerceAtLeast(1080)
+        // 网格里刚看过的缩略图先顶上，别让整个下载期间只剩一个转圈
+        preview = ThumbnailLoader.cached(serverId, currentPath)
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 RemoteImageLoader.load(serverId, currentPath, target)
@@ -195,10 +228,26 @@ fun ImageViewerScreen(
         }
         result.onSuccess {
             bitmap = it
+            preview = null
             loading = false
         }.onFailure {
             error = it.message ?: "图片加载失败"
             loading = false
+        }
+    }
+
+    // 当前图就绪后再预热相邻两张，避免和正在加载的图抢带宽
+    LaunchedEffect(currentPath, siblings, bitmap) {
+        if (bitmap == null) return@LaunchedEffect
+        val position = siblings.indexOfFirst { it.path == currentPath }
+        if (position < 0) return@LaunchedEffect
+        val target = targetWidth(context)
+        withContext(Dispatchers.IO) {
+            listOfNotNull(siblings.getOrNull(position + 1), siblings.getOrNull(position - 1)).forEach { entry ->
+                if (RemoteImageLoader.cached(serverId, entry.path, target) == null) {
+                    runCatching { RemoteImageLoader.load(serverId, entry.path, target) }
+                }
+            }
         }
     }
 
@@ -208,6 +257,14 @@ fun ImageViewerScreen(
         val image = bitmap
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                preview?.let { previewBitmap ->
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 CircularProgressIndicator(color = NasColors.Primary, strokeWidth = 2.5.dp)
             }
 
