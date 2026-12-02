@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -73,7 +74,8 @@ fun HomeScreen(
     data: AppData,
     onOpenServer: (ServerConfig) -> Unit,
     onAddServer: () -> Unit,
-    onEditServer: (ServerConfig) -> Unit
+    onEditServer: (ServerConfig) -> Unit,
+    onScanLan: () -> Unit
 ) {
     val context = LocalContext.current
     val store = remember(context) { (context.applicationContext as NasApp).store }
@@ -153,15 +155,30 @@ fun HomeScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SectionLabel("我的设备")
                     if (data.servers.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             "${data.servers.size} 台",
                             style = MaterialTheme.typography.labelSmall,
                             color = NasColors.TextSecondary
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onScanLan) {
+                        Icon(
+                            Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            tint = NasColors.Primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "扫描局域网",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NasColors.Primary
                         )
                     }
                 }

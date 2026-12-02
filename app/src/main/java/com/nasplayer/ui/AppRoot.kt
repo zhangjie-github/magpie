@@ -14,11 +14,13 @@ import com.nasplayer.remote.RemoteRegistry
 import com.nasplayer.ui.browse.BrowseScreen
 import com.nasplayer.ui.home.HomeScreen
 import com.nasplayer.ui.image.ImageViewerScreen
+import com.nasplayer.ui.scan.ScanScreen
 import com.nasplayer.ui.server.ServerEditScreen
 
 sealed interface Destination {
     data object Home : Destination
-    data class EditServer(val serverId: String?) : Destination
+    data class EditServer(val serverId: String?, val prefill: ServerConfig? = null) : Destination
+    data object Scan : Destination
     data class Browse(val serverId: String, val path: String) : Destination
     data class Image(val serverId: String, val path: String) : Destination
 }
@@ -49,11 +51,33 @@ fun AppRoot() {
             data = data,
             onOpenServer = { server: ServerConfig -> push(Destination.Browse(server.id, "/")) },
             onAddServer = { push(Destination.EditServer(null)) },
-            onEditServer = { server: ServerConfig -> push(Destination.EditServer(server.id)) }
+            onEditServer = { server: ServerConfig -> push(Destination.EditServer(server.id)) },
+            onScanLan = { push(Destination.Scan) }
+        )
+
+        is Destination.Scan -> ScanScreen(
+            onBack = { pop() },
+            onPick = { found ->
+                // 用扫描结果替换扫描页，保存后直接回到首页
+                stack.removeAt(stack.lastIndex)
+                stack.add(
+                    Destination.EditServer(
+                        serverId = null,
+                        prefill = ServerConfig(
+                            name = found.name.takeIf { it != found.host }.orEmpty(),
+                            protocol = found.protocol,
+                            host = found.host,
+                            port = found.port,
+                            secure = found.secure
+                        )
+                    )
+                )
+            }
         )
 
         is Destination.EditServer -> ServerEditScreen(
             existing = data.servers.firstOrNull { it.id == current.serverId },
+            prefill = current.prefill,
             onBack = { pop() },
             onSave = { server ->
                 store.upsertServer(server)

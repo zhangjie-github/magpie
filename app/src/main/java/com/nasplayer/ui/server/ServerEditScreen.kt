@@ -69,22 +69,24 @@ import java.util.UUID
 @Composable
 fun ServerEditScreen(
     existing: ServerConfig?,
+    prefill: ServerConfig? = null,
     onBack: () -> Unit,
     onSave: (ServerConfig) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val key = existing?.id ?: "new"
+    val source = existing ?: prefill
+    val key = existing?.id ?: prefill?.let { "new-${it.protocol}-${it.host}-${it.port}" } ?: "new"
 
-    var protocol by remember(key) { mutableStateOf(existing?.protocol ?: Protocol.SMB) }
-    var name by remember(key) { mutableStateOf(existing?.name.orEmpty()) }
-    var host by remember(key) { mutableStateOf(existing?.host.orEmpty()) }
-    var portText by remember(key) { mutableStateOf((existing?.port ?: Protocol.SMB.defaultPort).toString()) }
-    var rootPath by remember(key) { mutableStateOf(existing?.normalizedRoot ?: "/") }
-    var username by remember(key) { mutableStateOf(existing?.username.orEmpty()) }
-    var password by remember(key) { mutableStateOf(existing?.password.orEmpty()) }
-    var domain by remember(key) { mutableStateOf(existing?.domain.orEmpty()) }
-    var secure by remember(key) { mutableStateOf(existing?.secure ?: false) }
-    var anonymous by remember(key) { mutableStateOf(existing?.anonymous ?: false) }
+    var protocol by remember(key) { mutableStateOf(source?.protocol ?: Protocol.SMB) }
+    var name by remember(key) { mutableStateOf(source?.name.orEmpty()) }
+    var host by remember(key) { mutableStateOf(source?.host.orEmpty()) }
+    var portText by remember(key) { mutableStateOf((source?.port ?: Protocol.SMB.defaultPort).toString()) }
+    var rootPath by remember(key) { mutableStateOf(source?.normalizedRoot ?: "/") }
+    var username by remember(key) { mutableStateOf(source?.username.orEmpty()) }
+    var password by remember(key) { mutableStateOf(source?.password.orEmpty()) }
+    var domain by remember(key) { mutableStateOf(source?.domain.orEmpty()) }
+    var secure by remember(key) { mutableStateOf(source?.secure ?: false) }
+    var anonymous by remember(key) { mutableStateOf(source?.anonymous ?: false) }
     var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
