@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import kotlin.math.abs
 
 /** 远端图片解码：按屏幕宽度采样，避免大图占满内存 */
 object RemoteImageLoader {
@@ -253,7 +256,39 @@ fun ImageViewerScreen(
 
     val index = siblings.indexOfFirst { it.path == currentPath }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(currentPath) {
+                // 单指左右滑动切换上/下一张；放大状态下交给图片自身拖拽平移
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (scale > 1f) return@awaitEachGesture
+                    var dx = 0f
+                    var dy = 0f
+                    var multiTouch = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } > 1) multiTouch = true
+                        event.changes.firstOrNull { it.id == down.id }?.let { change ->
+                            // 用原始坐标差，避免被缩放手势的 consume 清零
+                            dx += change.position.x - change.previousPosition.x
+                            dy += change.position.y - change.previousPosition.y
+                        }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    if (multiTouch || scale > 1f) return@awaitEachGesture
+                    val threshold = size.width * 0.18f
+                    if (abs(dx) < threshold || abs(dx) <= abs(dy)) return@awaitEachGesture
+                    if (dx < 0) {
+                        if (index in 0 until siblings.size - 1) currentPath = siblings[index + 1].path
+                    } else {
+                        if (index > 0) currentPath = siblings[index - 1].path
+                    }
+                }
+            }
+    ) {
         val image = bitmap
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
